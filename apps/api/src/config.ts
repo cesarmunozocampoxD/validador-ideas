@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+
+const EnvSchema = z.object({
+  // API_PORT wins over PORT so a dev tool that sets PORT for the web server can't hijack the API port.
+  PORT: z.coerce.number().int().default(8787),
+  LLM_MODE: z.enum(['anthropic', 'mock']).default('anthropic'),
+  ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
+  EFFORT_ROUTING: Effort.default('low'),
+  EFFORT_AGENTS: Effort.default('medium'),
+  EFFORT_BRIEF: Effort.default('medium'),
+  MAX_TOKENS_AGENT: z.coerce.number().int().positive().default(8000),
+
+  DATABASE_PATH: z.string().default('./data/validador.db'),
+  WEB_DIST_PATH: z.string().default('../web/dist'),
+  ALLOWED_ORIGINS: z.string().default('http://localhost:5180'),
+  TRUST_PROXY: z.stringbool().default(false),
+  HASH_SALT: z.string().default('cambia-este-valor'),
+
+  MAX_TURNS_PER_CONVERSATION: z.coerce.number().int().positive().default(12),
+  MESSAGES_PER_HOUR_PER_IP: z.coerce.number().int().positive().default(40),
+  CONVERSATIONS_PER_DAY_PER_IP: z.coerce.number().int().positive().default(8),
+
+  RESEND_API_KEY: z.string().optional(),
+  NOTIFY_EMAIL_TO: z.string().optional(),
+  NOTIFY_EMAIL_FROM: z.string().default('Validador de ideas <onboarding@resend.dev>'),
+  ADMIN_TOKEN: z.string().min(24).optional(),
+
+  CONSULTANT_NAME: z.string().default('César Muñoz Ocampo'),
+  CONSULTANT_CONTACT_URL: z.string().default('https://cesarmunozocampoxD.github.io/cmo-porfolio/contacto'),
+});
+
+export type Config = z.infer<typeof EnvSchema> & { allowedOrigins: string[] };
+
+export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
+  // Treat `KEY=` lines in .env as unset so optional values fall back to their defaults.
+  const defined = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
+  const parsed = EnvSchema.parse({ ...defined, PORT: defined.API_PORT ?? defined.PORT });
+  return {
+    ...parsed,
+    allowedOrigins: parsed.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
+  };
+};
