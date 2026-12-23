@@ -7,6 +7,10 @@ primary_region = "iad"
   LLM_MODE = "anthropic"
   CLIENT_IP_HEADER = "fly-client-ip"
   ALLOWED_ORIGINS = "https://validador-ideas.fly.dev"
+  # Identificadores públicos; la clave privada va en `fly secrets` (EMAILJS_PRIVATE_KEY).
+  EMAILJS_SERVICE_ID = "service_xchk8w7"
+  EMAILJS_TEMPLATE_ID = "template_pzvaktb"
+  EMAILJS_PUBLIC_KEY = "BU8vUeKsP_HLmin0-"
 
 [mounts]
   source = "validador_data"

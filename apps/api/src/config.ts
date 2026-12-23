@@ -25,9 +25,10 @@ const EnvSchema = z.object({
   CONVERSATIONS_PER_DAY_PER_IP: z.coerce.number().int().positive().default(8),
   MESSAGES_PER_DAY_TOTAL: z.coerce.number().int().positive().default(200),
 
-  RESEND_API_KEY: z.string().optional(),
-  NOTIFY_EMAIL_TO: z.string().optional(),
-  NOTIFY_EMAIL_FROM: z.string().default('Validador de ideas <onboarding@resend.dev>'),
+  EMAILJS_SERVICE_ID: z.string().optional(),
+  EMAILJS_TEMPLATE_ID: z.string().optional(),
+  EMAILJS_PUBLIC_KEY: z.string().optional(),
+  EMAILJS_PRIVATE_KEY: z.string().optional(),
   ADMIN_TOKEN: z.string().min(24).optional(),
 
   CONSULTANT_NAME: z.string().default('César Muñoz Ocampo'),

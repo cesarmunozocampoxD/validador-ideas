@@ -64,27 +64,34 @@ ${list(brief.nextSteps)}
 };
 
 export const createNotifier = (config: Config): Notifier => {
-  if (!config.RESEND_API_KEY || !config.NOTIFY_EMAIL_TO) {
+  const { EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY } = config;
+  if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
     return async ({ lead }) => {
-      console.info(`[notify] Nuevo lead de ${lead.name}; correo no configurado (RESEND_API_KEY / NOTIFY_EMAIL_TO).`);
+      console.info(`[notify] Nuevo lead de ${lead.name}; correo no configurado (EMAILJS_*).`);
       return false;
     };
   }
 
   return async (notification) => {
     try {
-      const response = await fetch('https://api.resend.com/emails', {
+      const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${config.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from: config.NOTIFY_EMAIL_FROM,
-          to: config.NOTIFY_EMAIL_TO,
-          reply_to: notification.lead.email,
-          subject: `Nuevo requerimiento: ${notification.brief.title} (${notification.lead.name})`,
-          text: formatBriefText(notification),
+          service_id: EMAILJS_SERVICE_ID,
+          template_id: EMAILJS_TEMPLATE_ID,
+          user_id: EMAILJS_PUBLIC_KEY,
+          accessToken: EMAILJS_PRIVATE_KEY,
+          // Same variables as the portfolio's contact form, so both share one EmailJS template.
+          template_params: {
+            name: notification.lead.name,
+            email: notification.lead.email,
+            subject: `Nuevo requerimiento: ${notification.brief.title}`,
+            message: formatBriefText(notification),
+          },
         }),
       });
-      if (!response.ok) console.error(`[notify] Resend respondió ${response.status}: ${await response.text()}`);
+      if (!response.ok) console.error(`[notify] EmailJS respondió ${response.status}: ${await response.text()}`);
       return response.ok;
     } catch (error) {
       console.error('[notify] No se pudo enviar el correo', error);
