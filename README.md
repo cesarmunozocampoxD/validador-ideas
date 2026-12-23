@@ -74,11 +74,12 @@ npm start           # API de producción; sirve también el frontend compilado
 | `ANTHROPIC_API_KEY` | Clave de Claude (obligatoria en el servidor de producción) |
 | `ANTHROPIC_MODEL` | Modelo (por defecto `claude-opus-5-5`) |
 | `EFFORT_ROUTING` / `EFFORT_AGENTS` / `EFFORT_BRIEF` | Profundidad de razonamiento por tarea; menor = más rápido y barato |
-| `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP` | Límites anti-abuso para controlar el gasto |
+| `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP`, `MESSAGES_PER_DAY_TOTAL` | Límites anti-abuso para controlar el gasto |
 | `RESEND_API_KEY`, `NOTIFY_EMAIL_TO`, `NOTIFY_EMAIL_FROM` | Aviso por correo de cada lead (opcional) |
 | `ADMIN_TOKEN` | Habilita `GET /api/admin/leads` con `Authorization: Bearer <token>` |
 | `ALLOWED_ORIGINS` | Orígenes del frontend si se despliega en otro dominio |
 | `TRUST_PROXY` | `true` detrás de un proxy o CDN, para limitar por la IP real |
+| `CLIENT_IP_HEADER` | Encabezado con la IP real (`fly-client-ip` en Fly.io; por defecto `x-forwarded-for`) |
 
 Si una respuesta del modelo se rechaza por políticas de seguridad, la API reintenta automáticamente en el
 modelo de respaldo recomendado por Anthropic (`fallbacks: "default"`).
@@ -93,6 +94,8 @@ docker build -t validador-ideas .
 docker run -p 8787:8787 -v validador-data:/data \
   -e ANTHROPIC_API_KEY=... -e HASH_SALT=... validador-ideas
 ```
+
+Para Fly.io ya está listo `fly.toml`: `fly deploy --ha=false` publica la app con su volumen en `/data`.
 
 Monta un volumen persistente en `/data` para conservar la base de datos SQLite.
 

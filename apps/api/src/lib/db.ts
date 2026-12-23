@@ -100,6 +100,13 @@ export const createRepository = (path: string) => {
       return { id: Number(result.lastInsertRowid), ...message, createdAt: ts };
     },
 
+    countUserMessagesSince(since: Date): number {
+      const row = db
+        .prepare("SELECT COUNT(*) AS total FROM messages WHERE role = 'user' AND created_at >= ?")
+        .get(since.toISOString()) as Row;
+      return Number(row.total);
+    },
+
     getMessages(conversationId: string): ChatMessage[] {
       return (db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id').all(conversationId) as Row[]).map(toMessage);
     },

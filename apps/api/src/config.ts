@@ -16,11 +16,14 @@ const EnvSchema = z.object({
   WEB_DIST_PATH: z.string().default('../web/dist'),
   ALLOWED_ORIGINS: z.string().default('http://localhost:5180'),
   TRUST_PROXY: z.stringbool().default(false),
+  // Use a header the proxy overwrites (Fly: fly-client-ip); clients can forge the first X-Forwarded-For entry.
+  CLIENT_IP_HEADER: z.string().default('x-forwarded-for'),
   HASH_SALT: z.string().default('cambia-este-valor'),
 
   MAX_TURNS_PER_CONVERSATION: z.coerce.number().int().positive().default(12),
   MESSAGES_PER_HOUR_PER_IP: z.coerce.number().int().positive().default(40),
   CONVERSATIONS_PER_DAY_PER_IP: z.coerce.number().int().positive().default(8),
+  MESSAGES_PER_DAY_TOTAL: z.coerce.number().int().positive().default(200),
 
   RESEND_API_KEY: z.string().optional(),
   NOTIFY_EMAIL_TO: z.string().optional(),

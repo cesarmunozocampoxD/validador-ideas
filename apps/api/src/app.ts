@@ -49,7 +49,7 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
 
   const clientIp = (c: Context): string => {
     if (config.TRUST_PROXY) {
-      const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+      const forwarded = c.req.header(config.CLIENT_IP_HEADER)?.split(',')[0]?.trim();
       if (forwarded) return forwarded;
     }
     try {
@@ -86,6 +86,10 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
     const ip = clientIp(c);
     if (!messageLimiter.take(ip)) {
       return c.json({ error: 'Has enviado muchos mensajes en poco tiempo. Espera un poco e intenta de nuevo.' }, 429);
+    }
+
+    if (repo.countUserMessagesSince(new Date(Date.now() - 24 * HOUR)) >= config.MESSAGES_PER_DAY_TOTAL) {
+      return c.json({ error: 'El panel alcanzó su límite de mensajes por hoy. Intenta de nuevo mañana.' }, 429);
     }
 
     let conversationId = parsed.data.conversationId;

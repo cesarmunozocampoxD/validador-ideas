@@ -96,6 +96,52 @@ describe('API', () => {
     expect((await postLead()).status).toBe(409);
   });
 
+  it('enforces the global daily message cap across clients', async () => {
+    const limited = createApp({
+      config: loadConfig({ LLM_MODE: 'mock', MESSAGES_PER_DAY_TOTAL: '1', WEB_DIST_PATH: './no-existe' }),
+      repo,
+      llm: createMockProvider(0),
+      notify: async () => true,
+    });
+    const send = () =>
+      limited.request('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Una idea' }),
+      });
+    const first = await send();
+    expect(first.status).toBe(200);
+    await first.text();
+    expect((await send()).status).toBe(429);
+  });
+
+  it('limits by the configured client IP header, ignoring a forged X-Forwarded-For', async () => {
+    const limited = createApp({
+      config: loadConfig({
+        LLM_MODE: 'mock',
+        TRUST_PROXY: 'true',
+        CLIENT_IP_HEADER: 'fly-client-ip',
+        CONVERSATIONS_PER_DAY_PER_IP: '1',
+        WEB_DIST_PATH: './no-existe',
+      }),
+      repo,
+      llm: createMockProvider(0),
+      notify: async () => true,
+    });
+    const send = async (realIp: string, forged: string) => {
+      const res = await limited.request('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Fly-Client-IP': realIp, 'X-Forwarded-For': forged },
+        body: JSON.stringify({ message: 'Una idea' }),
+      });
+      await res.text();
+      return res.status;
+    };
+    expect(await send('203.0.113.1', '1.1.1.1')).toBe(200);
+    expect(await send('203.0.113.1', '2.2.2.2')).toBe(429);
+    expect(await send('203.0.113.2', '1.1.1.1')).toBe(200);
+  });
+
   it('hides admin routes when no token is configured', async () => {
     expect((await app.request('/api/admin/leads')).status).toBe(404);
   });
