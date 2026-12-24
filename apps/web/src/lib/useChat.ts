@@ -139,7 +139,7 @@ export const useChat = () => {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, captchaToken?: string) => {
       const message = text.trim();
       if (!message || state.phase !== 'idle') return;
 
@@ -152,7 +152,7 @@ export const useChat = () => {
 
       try {
         await streamChat(
-          { conversationId: state.conversationId ?? undefined, message },
+          { conversationId: state.conversationId ?? undefined, message, captchaToken },
           (event) => {
             if (event.type === 'conversation') storeId(event.conversationId);
             dispatch({ type: 'event', event });

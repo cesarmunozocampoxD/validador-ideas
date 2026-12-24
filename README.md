@@ -74,7 +74,8 @@ npm start           # API de producción; sirve también el frontend compilado
 | `ANTHROPIC_API_KEY` | Clave de Claude (obligatoria en el servidor de producción) |
 | `ANTHROPIC_MODEL` | Modelo (por defecto `claude-opus-5-5`) |
 | `EFFORT_ROUTING` / `EFFORT_AGENTS` / `EFFORT_BRIEF` | Profundidad de razonamiento por tarea; menor = más rápido y barato |
-| `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP`, `MESSAGES_PER_DAY_TOTAL` | Límites anti-abuso para controlar el gasto |
+| `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP`, `MESSAGES_PER_DAY_TOTAL` | Límites anti-abuso para controlar el gasto. Los límites por IP se guardan en SQLite y sobreviven a los reinicios; el tope global cuenta mensajes y resúmenes generados |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Captcha de Cloudflare Turnstile al iniciar una conversación (opcional; sin las dos claves queda apagado). El widget debe permitir el dominio del frontend |
 | `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Aviso por correo de cada lead con EmailJS (opcional); la cuenta debe permitir la API fuera del navegador |
 | `ADMIN_TOKEN` | Habilita `GET /api/admin/leads` con `Authorization: Bearer <token>` |
 | `ALLOWED_ORIGINS` | Orígenes del frontend si se despliega en otro dominio |

@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS leads (
   notified INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS brief_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rate_limits (
+  scope TEXT NOT NULL,
+  key TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL,
+  PRIMARY KEY (scope, key)
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 `;
 
 export interface Conversation {
@@ -100,11 +112,32 @@ export const createRepository = (path: string) => {
       return { id: Number(result.lastInsertRowid), ...message, createdAt: ts };
     },
 
-    countUserMessagesSince(since: Date): number {
+    /** User messages plus brief generations: every one of them triggers paid model calls. */
+    countUsageSince(since: Date): number {
+      const ts = since.toISOString();
       const row = db
-        .prepare("SELECT COUNT(*) AS total FROM messages WHERE role = 'user' AND created_at >= ?")
-        .get(since.toISOString()) as Row;
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM messages WHERE role = 'user' AND created_at >= ?)
+                + (SELECT COUNT(*) FROM brief_runs WHERE created_at >= ?) AS total`,
+        )
+        .get(ts, ts) as Row;
       return Number(row.total);
+    },
+
+    recordBriefRun() {
+      db.prepare('INSERT INTO brief_runs (created_at) VALUES (?)').run(now());
+    },
+
+    /** Fixed-window limiter kept in SQLite so restarts and deploys don't reset it. */
+    takeRateLimit(scope: string, key: string, limit: number, windowMs: number, time = Date.now()): boolean {
+      db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(time);
+      const result = db
+        .prepare(
+          `INSERT INTO rate_limits (scope, key, count, reset_at) VALUES (?, ?, 1, ?)
+           ON CONFLICT(scope, key) DO UPDATE SET count = count + 1 WHERE count < ?`,
+        )
+        .run(scope, key, time + windowMs, limit);
+      return Number(result.changes) === 1;
     },
 
     getMessages(conversationId: string): ChatMessage[] {

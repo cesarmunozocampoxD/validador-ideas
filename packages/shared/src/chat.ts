@@ -31,6 +31,12 @@ export type ChatEvent =
 export interface ChatRequest {
   conversationId?: string;
   message: string;
+  /** Turnstile token; required to start a conversation when the API has the captcha enabled. */
+  captchaToken?: string;
+}
+
+export interface PublicConfig {
+  turnstileSiteKey: string | null;
 }
 
 export const LIMITS = {
