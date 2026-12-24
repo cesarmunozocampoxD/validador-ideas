@@ -11,9 +11,19 @@ interface Props {
   autoFocus?: boolean;
   /** Text to put in the box whenever it changes: an example, or a message that could not be sent. */
   seed?: string;
+  /** Nothing can be written at all, unlike `disabled`, which only holds back sending. */
+  blocked?: boolean;
 }
 
-const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensajeâ€¦', minRows = 1, autoFocus = false, seed = '' }: Props) => {
+const Composer = ({
+  onSend,
+  disabled = false,
+  placeholder = 'Escribe tu mensajeâ€¦',
+  minRows = 1,
+  autoFocus = false,
+  seed = '',
+  blocked = false,
+}: Props) => {
   const [value, setValue] = useState(seed);
 
   useEffect(() => {
@@ -25,7 +35,7 @@ const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensajeâ
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!trimmed || disabled) return;
+    if (!trimmed || disabled || blocked) return;
     onSend(trimmed);
     setValue('');
   };
@@ -49,6 +59,7 @@ const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensajeâ
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        disabled={blocked}
         slotProps={{
           htmlInput: { maxLength: LIMITS.maxMessageChars, 'aria-label': 'Mensaje para el panel' },
           input: {
@@ -58,7 +69,7 @@ const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensajeâ
                 <IconButton
                   type="submit"
                   aria-label="Enviar"
-                  disabled={!trimmed || disabled}
+                  disabled={!trimmed || disabled || blocked}
                   sx={{
                     bgcolor: 'primary.main',
                     color: 'primary.contrastText',

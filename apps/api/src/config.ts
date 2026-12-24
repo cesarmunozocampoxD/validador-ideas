@@ -28,6 +28,9 @@ const EnvSchema = z
     SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres.').optional(),
 
     MAX_TURNS_PER_CONVERSATION: z.coerce.number().int().positive().default(12),
+    CONVERSATIONS_PER_DAY_PER_USER: z.coerce.number().int().positive().default(2),
+    // Comma-separated emails of accounts exempt from the per-account limit (the owner's, for demos and tests).
+    UNLIMITED_EMAILS: z.string().default(''),
     MESSAGES_PER_HOUR_PER_IP: z.coerce.number().int().positive().default(40),
     CONVERSATIONS_PER_DAY_PER_IP: z.coerce.number().int().positive().default(8),
     MESSAGES_PER_DAY_TOTAL: z.coerce.number().int().positive().default(200),
@@ -49,7 +52,9 @@ const EnvSchema = z
     }
   });
 
-export type Config = z.infer<typeof EnvSchema> & { allowedOrigins: string[]; sessionSecret: string };
+export type Config = z.infer<typeof EnvSchema> & { allowedOrigins: string[]; sessionSecret: string; unlimitedEmails: string[] };
+
+const list = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   // Treat `KEY=` lines in .env as unset so optional values fall back to their defaults.
@@ -57,7 +62,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const parsed = EnvSchema.parse({ ...defined, PORT: defined.API_PORT ?? defined.PORT });
   return {
     ...parsed,
-    allowedOrigins: parsed.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean),
+    allowedOrigins: list(parsed.ALLOWED_ORIGINS),
+    unlimitedEmails: list(parsed.UNLIMITED_EMAILS.toLowerCase()),
     // Without a secret (mock mode only) sessions last until the API restarts.
     sessionSecret: parsed.SESSION_SECRET ?? randomBytes(32).toString('hex'),
   };

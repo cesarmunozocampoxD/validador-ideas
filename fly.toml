@@ -10,6 +10,9 @@ primary_region = "iad"
   # ID de cliente OAuth de Google: es público, pero la app no arranca sin él. Pega aquí el tuyo.
   # El secreto de la cookie de sesión va en `fly secrets` (SESSION_SECRET).
   # GOOGLE_CLIENT_ID = "000000000000-xxxxxxxx.apps.googleusercontent.com"
+  # Conversaciones que cada cuenta puede iniciar cada 24 horas. Las cuentas sin cupo van en
+  # `fly secrets` (UNLIMITED_EMAILS).
+  CONVERSATIONS_PER_DAY_PER_USER = "2"
   # Identificadores públicos; la clave privada va en `fly secrets` (EMAILJS_PRIVATE_KEY).
   EMAILJS_SERVICE_ID = "service_xchk8w7"
   EMAILJS_TEMPLATE_ID = "template_pzvaktb"
@@ -19,7 +22,7 @@ primary_region = "iad"
   source = "validador_data"
   destination = "/data"
 
-# Una sola máquina siempre encendida: SQLite y los límites por IP viven en ella.
+# Una sola máquina siempre encendida: SQLite (con las cuentas y su cupo) y los límites por IP viven en ella.
 [http_service]
   internal_port = 8787
   force_https = true

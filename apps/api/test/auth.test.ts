@@ -159,7 +159,7 @@ describe('demo sign-in', () => {
   it('signs in a test account only in mock mode without a Google verifier', async () => {
     const repo = createRepository(':memory:');
     const demo = createTestApp(repo, {}, { verifyGoogleToken: null });
-    expect(await (await demo.request('/api/me')).json()).toEqual({ user: null, googleClientId: null, demoLogin: true });
+    expect(await (await demo.request('/api/me')).json()).toEqual({ user: null, quota: null, googleClientId: null, demoLogin: true });
     expect((await demo.request('/api/auth/google', post({ credential: 'token-ana' }))).status).toBe(404);
 
     const res = await demo.request('/api/auth/demo', post());
@@ -168,7 +168,7 @@ describe('demo sign-in', () => {
     expect((await chat(demo, cookie, 'Una idea')).res.status).toBe(200);
 
     const real = createTestApp(repo, { GOOGLE_CLIENT_ID: 'cliente.apps.googleusercontent.com' });
-    expect(await (await real.request('/api/me')).json()).toEqual({ user: null, googleClientId: 'cliente.apps.googleusercontent.com', demoLogin: false });
+    expect(await (await real.request('/api/me')).json()).toMatchObject({ googleClientId: 'cliente.apps.googleusercontent.com', demoLogin: false });
     expect((await real.request('/api/auth/demo', post())).status).toBe(404);
     repo.close();
   });

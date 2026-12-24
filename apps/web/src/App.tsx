@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
 import AppHeader from './components/AppHeader';
 import Intro from './components/Intro';
+import NewIdeaDialog from './components/NewIdeaDialog';
 import { useChat } from './lib/useChat';
 import { useSession } from './lib/useSession';
 import { createAppTheme } from './theme/theme';
@@ -22,33 +23,53 @@ const App = () => {
   const session = useSession();
   const { user } = session;
   // Until the API says who is signed in (or that it can't be reached) there is nothing to restore.
-  const { state, send, reset, markLeadSent } = useChat(session.ready ? (user?.email ?? null) : session.error ? null : undefined);
+  const account = session.ready ? (user?.email ?? null) : session.error ? null : undefined;
+  const { state, send, reset, markLeadSent } = useChat(account, session.reload);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [newIdeaOpen, setNewIdeaOpen] = useState(false);
   const started = state.messages.length > 0;
 
   // The brief and the contact form need a session; when it ends they give way to the sign-in prompt.
   useEffect(() => {
-    if (!user) setBriefOpen(false);
+    if (!user) {
+      setBriefOpen(false);
+      setNewIdeaOpen(false);
+    }
   }, [user]);
 
+  const askToStartOver = () => {
+    // The dialog says how many conversations are left, so it asks for the current number.
+    session.reload();
+    setNewIdeaOpen(true);
+  };
+
   const startOver = () => {
-    if (state.hasLead || window.confirm('¿Empezar con una idea nueva? La conversación actual se cerrará.')) {
-      setBriefOpen(false);
-      reset();
-    }
+    setNewIdeaOpen(false);
+    setBriefOpen(false);
+    reset();
   };
 
   const signOut = () => {
     // The conversation stays saved in this browser and comes back when its owner signs in again.
-    reset(true);
-    void session.signOut();
+    // If the request fails the session is still open, so the screen is left as it is.
+    session.signOut().then(
+      () => reset(true),
+      () => {},
+    );
   };
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
-        <AppHeader mode={mode} onToggleMode={toggleMode} onReset={started && user ? startOver : undefined} user={user} onSignOut={signOut} />
+        <AppHeader
+          mode={mode}
+          onToggleMode={toggleMode}
+          onReset={started && user ? askToStartOver : undefined}
+          user={user}
+          quota={session.quota}
+          onSignOut={signOut}
+        />
         {state.phase === 'restoring' ? (
           <Loader />
         ) : started ? (
@@ -72,6 +93,7 @@ const App = () => {
           />
         </Suspense>
       )}
+      <NewIdeaDialog open={newIdeaOpen} quota={session.quota} onCancel={() => setNewIdeaOpen(false)} onConfirm={startOver} />
     </ThemeProvider>
   );
 };

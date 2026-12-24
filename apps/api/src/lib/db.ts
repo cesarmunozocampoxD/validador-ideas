@@ -149,6 +149,14 @@ export const createRepository = (path: string) => {
       return { id: String(row.id), userId: row.user_id == null ? null : Number(row.user_id), readyForBrief: Boolean(row.ready_for_brief) };
     },
 
+    /** When the account started each of its conversations since `since`, oldest first. */
+    conversationStartsSince(userId: number, since: Date): Date[] {
+      const rows = db
+        .prepare('SELECT created_at FROM conversations WHERE user_id = ? AND created_at >= ? ORDER BY created_at')
+        .all(userId, since.toISOString()) as Row[];
+      return rows.map((row) => new Date(String(row.created_at)));
+    },
+
     setReadyForBrief(id: string, ready: boolean) {
       db.prepare('UPDATE conversations SET ready_for_brief = ?, updated_at = ? WHERE id = ?').run(ready ? 1 : 0, now(), id);
     },

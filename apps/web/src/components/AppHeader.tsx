@@ -21,20 +21,23 @@ import DarkModeOutlined from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlined from '@mui/icons-material/LightModeOutlined';
 import AddCommentOutlined from '@mui/icons-material/AddCommentOutlined';
 import Logout from '@mui/icons-material/Logout';
-import type { SessionUser } from '@validador/shared';
+import type { ConversationQuota, SessionUser } from '@validador/shared';
 import { CONSULTANT_NAME, PORTFOLIO_URL } from '../config';
+import { describeRemaining } from '../lib/quota';
 
 interface Props {
   mode: PaletteMode;
   onToggleMode: () => void;
   onReset?: () => void;
   user: SessionUser | null;
+  quota: ConversationQuota | null;
   onSignOut: () => void;
 }
 
-const AccountMenu = ({ user, onSignOut }: { user: SessionUser; onSignOut: () => void }) => {
+const AccountMenu = ({ user, quota, onSignOut }: { user: SessionUser; quota: ConversationQuota | null; onSignOut: () => void }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setAnchor(null);
+  const remaining = describeRemaining(quota);
 
   return (
     <>
@@ -62,6 +65,11 @@ const AccountMenu = ({ user, onSignOut }: { user: SessionUser; onSignOut: () => 
           <Typography noWrap variant="body2" color="text.secondary">
             {user.email}
           </Typography>
+          {remaining && (
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+              {remaining}
+            </Typography>
+          )}
         </Box>
         <Divider />
         <MenuItem
@@ -81,7 +89,7 @@ const AccountMenu = ({ user, onSignOut }: { user: SessionUser; onSignOut: () => 
   );
 };
 
-const AppHeader = ({ mode, onToggleMode, onReset, user, onSignOut }: Props) => (
+const AppHeader = ({ mode, onToggleMode, onReset, user, quota, onSignOut }: Props) => (
   <AppBar position="sticky" elevation={0} color="inherit" sx={{ bgcolor: 'background.default', borderBottom: '1px solid', borderColor: 'divider' }}>
     <Toolbar sx={{ gap: { xs: 1, sm: 2 }, minHeight: { xs: 60, md: 68 } }}>
       <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flex: 1, minWidth: 0 }}>
@@ -111,7 +119,7 @@ const AppHeader = ({ mode, onToggleMode, onReset, user, onSignOut }: Props) => (
           {mode === 'light' ? <DarkModeOutlined /> : <LightModeOutlined />}
         </IconButton>
       </Tooltip>
-      {user && <AccountMenu user={user} onSignOut={onSignOut} />}
+      {user && <AccountMenu user={user} quota={quota} onSignOut={onSignOut} />}
     </Toolbar>
   </AppBar>
 );

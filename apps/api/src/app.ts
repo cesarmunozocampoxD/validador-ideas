@@ -12,7 +12,14 @@ import { streamSSE } from 'hono/streaming';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
-import { LeadSchema, LIMITS, type ChatEvent, type ConversationState, type SessionState } from '@validador/shared';
+import {
+  LeadSchema,
+  LIMITS,
+  type ChatEvent,
+  type ConversationQuota,
+  type ConversationState,
+  type SessionState,
+} from '@validador/shared';
 import type { Config } from './config';
 import type { Repository, User } from './lib/db';
 import type { GoogleTokenVerifier } from './lib/google';
@@ -41,8 +48,17 @@ const ChatRequestSchema = z.object({
 
 const CredentialSchema = z.object({ credential: z.string().min(1) });
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const DEMO_ACCOUNT = { sub: 'demo', email: 'demo@example.com', name: 'Cuenta de prueba' };
+
+const describeWait = (ms: number): string => {
+  const minutes = Math.ceil(ms / MINUTE);
+  if (minutes <= 1) return 'en un minuto';
+  if (minutes < 60) return `en ${minutes} min`;
+  return minutes % 60 ? `en ${Math.floor(minutes / 60)} h ${minutes % 60} min` : `en ${minutes / 60} h`;
+};
 
 const describeError = (error: unknown): string => {
   if (error instanceof LlmRefusalError) return error.message;
@@ -57,7 +73,7 @@ export const createApp = ({ config, repo, llm, notify, verifyGoogleToken }: AppD
   const sessions = createSessions(config.sessionSecret);
   const demoLogin = !verifyGoogleToken && config.LLM_MODE === 'mock';
   const messageLimiter = new RateLimiter(config.MESSAGES_PER_HOUR_PER_IP, HOUR);
-  const conversationLimiter = new RateLimiter(config.CONVERSATIONS_PER_DAY_PER_IP, 24 * HOUR);
+  const conversationLimiter = new RateLimiter(config.CONVERSATIONS_PER_DAY_PER_IP, DAY);
   const busy = new Set<string>();
 
   const clientIp = (c: Context): string => {
@@ -78,8 +94,23 @@ export const createApp = ({ config, repo, llm, notify, verifyGoogleToken }: AppD
     return userId === null ? null : repo.getUser(userId);
   };
 
+  // Counted from SQLite on every request, so the allowance survives restarts and deploys.
+  const quotaFor = (user: User): ConversationQuota => {
+    if (config.unlimitedEmails.includes(user.email.toLowerCase())) return { limit: null, remaining: null, nextAvailableAt: null };
+    const limit = config.CONVERSATIONS_PER_DAY_PER_USER;
+    const starts = repo.conversationStartsSince(user.id, new Date(Date.now() - DAY));
+    // The next one to be given back is the oldest that still counts against the limit.
+    const next = starts[Math.max(0, starts.length - limit)];
+    return {
+      limit,
+      remaining: Math.max(0, limit - starts.length),
+      nextAvailableAt: next ? new Date(next.getTime() + DAY).toISOString() : null,
+    };
+  };
+
   const sessionState = (user: User | null): SessionState => ({
     user: user && { name: user.name, email: user.email },
+    quota: user && quotaFor(user),
     googleClientId: verifyGoogleToken ? (config.GOOGLE_CLIENT_ID ?? null) : null,
     demoLogin,
   });
@@ -169,7 +200,7 @@ export const createApp = ({ config, repo, llm, notify, verifyGoogleToken }: AppD
       return c.json({ error: 'Has enviado muchos mensajes en poco tiempo. Espera un poco e intenta de nuevo.' }, 429);
     }
 
-    if (repo.countUserMessagesSince(new Date(Date.now() - 24 * HOUR)) >= config.MESSAGES_PER_DAY_TOTAL) {
+    if (repo.countUserMessagesSince(new Date(Date.now() - DAY)) >= config.MESSAGES_PER_DAY_TOTAL) {
       return c.json({ error: 'El panel alcanzó su límite de mensajes por hoy. Intenta de nuevo mañana.' }, 429);
     }
 
@@ -180,6 +211,14 @@ export const createApp = ({ config, repo, llm, notify, verifyGoogleToken }: AppD
         return c.json({ error: `Llegaste al límite de mensajes de esta conversación. Genera el resumen para continuar con ${config.CONSULTANT_NAME}.` }, 429);
       }
     } else {
+      // Checked before the per-IP limiter so a refused attempt doesn't use up the IP's allowance too.
+      const quota = quotaFor(c.get('user'));
+      if (quota.remaining === 0 && quota.nextAvailableAt) {
+        const wait = Date.parse(quota.nextAvailableAt) - Date.now();
+        const used = quota.limit === 1 ? 'tu conversación' : `tus ${quota.limit} conversaciones`;
+        c.header('Retry-After', String(Math.max(1, Math.ceil(wait / 1000))));
+        return c.json({ error: `Ya usaste ${used} de hoy. Podrás iniciar otra ${describeWait(wait)}.`, nextAvailableAt: quota.nextAvailableAt }, 429);
+      }
       if (!conversationLimiter.take(ip)) return c.json({ error: 'Alcanzaste el límite de conversaciones por hoy.' }, 429);
       conversationId = repo.createConversation(hashClient(ip), c.get('user').id).id;
     }

@@ -138,8 +138,10 @@ const storeId = (id: string | null) => {
 
 /**
  * @param account Who is signed in: their email, `null` for nobody, `undefined` while that is still unknown.
+ * @param onStartAttempt Called once the server has accepted or refused a new conversation: either way
+ *   the account's quota may have changed.
  */
-export const useChat = (account: string | null | undefined) => {
+export const useChat = (account: string | null | undefined, onStartAttempt: () => void) => {
   const [state, dispatch] = useReducer(reducer, initialState);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -179,6 +181,7 @@ export const useChat = (account: string | null | undefined) => {
       const message = text.trim();
       if (!message || state.phase !== 'idle') return;
 
+      const starting = !state.conversationId;
       const controller = new AbortController();
       abortRef.current = controller;
       dispatch({
@@ -190,7 +193,10 @@ export const useChat = (account: string | null | undefined) => {
         await streamChat(
           { conversationId: state.conversationId ?? undefined, message },
           (event) => {
-            if (event.type === 'conversation') storeId(event.conversationId);
+            if (event.type === 'conversation') {
+              storeId(event.conversationId);
+              if (starting) onStartAttempt();
+            }
             dispatch({ type: 'event', event });
           },
           controller.signal,
@@ -200,6 +206,7 @@ export const useChat = (account: string | null | undefined) => {
         if (controller.signal.aborted) return;
         // An expired session is explained by the sign-in prompt, not by an error message.
         const expired = error instanceof ApiError && error.status === 401;
+        if (starting && !expired) onStartAttempt();
         dispatch({
           type: 'failed',
           error: expired ? null : error instanceof Error ? error.message : 'Ocurrió un error inesperado.',
@@ -208,7 +215,7 @@ export const useChat = (account: string | null | undefined) => {
         });
       }
     },
-    [state.conversationId, state.phase],
+    [state.conversationId, state.phase, onStartAttempt],
   );
 
   /** Clears the screen. The saved conversation is forgotten too unless `keepSaved` is set (signing out). */

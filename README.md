@@ -57,7 +57,9 @@ npm run dev                              # API en :8787, web en http://localhost
 ```
 
 - `LLM_MODE=mock` da respuestas de ejemplo sin IA ni costo (útil para trabajar la interfaz). Si además
-  `GOOGLE_CLIENT_ID` está vacío, el panel entra con una cuenta de prueba en lugar de pasar por Google.
+  `GOOGLE_CLIENT_ID` está vacío, el panel entra con una cuenta de prueba (`demo@example.com`) en lugar de
+  pasar por Google. Tiene el mismo cupo que cualquier cuenta; para quitárselo mientras trabajas, pon
+  `UNLIMITED_EMAILS=demo@example.com`.
 - `LLM_MODE=anthropic` usa Claude. En tu máquina basta con iniciar sesión con `ant auth login`
   (o definir `ANTHROPIC_API_KEY` en `apps/api/.env`). En este modo el API no arranca sin
   `GOOGLE_CLIENT_ID` y `SESSION_SECRET` (ver [Inicio de sesión con Google](#inicio-de-sesión-con-google)).
@@ -81,8 +83,22 @@ responde `404`).
 3. El API abre su propia sesión en una cookie firmada (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 días). El ID
    token vence en una hora y no se guarda ni se usa como sesión.
 
-`GET /api/me` devuelve la cuenta activa y `POST /api/auth/logout` cierra la sesión. Se acepta cualquier cuenta
-de Google con correo verificado (Gmail o Google Workspace) y solo se piden los scopes `openid email profile`.
+`GET /api/me` devuelve la cuenta activa y su cupo, y `POST /api/auth/logout` cierra la sesión. Se acepta
+cualquier cuenta de Google con correo verificado (Gmail o Google Workspace) y solo se piden los scopes
+`openid email profile`.
+
+### Cupo de conversaciones por cuenta
+
+Cada cuenta puede iniciar `CONVERSATIONS_PER_DAY_PER_USER` conversaciones (2 por defecto) cada 24 horas: una
+conversación deja de contar 24 horas después de haberse iniciado. Con 12 mensajes por conversación, el peor
+caso es de 24 mensajes al día por cuenta.
+
+- El cupo se calcula desde SQLite en cada solicitud, así que sobrevive a reinicios y despliegues.
+- Al agotarse, `POST /api/chat` responde `429` con un mensaje, `nextAvailableAt` (cuándo se libera la
+  siguiente) y `Retry-After`. Seguir una conversación ya abierta no consume cupo.
+- Las cuentas listadas en `UNLIMITED_EMAILS` no tienen cupo; sirve para tus propias demos y pruebas.
+- Los límites por IP y el tope global siguen activos como segunda barrera: una persona puede tener varias
+  cuentas de Google.
 
 ### Crear el client ID de OAuth
 
@@ -108,6 +124,8 @@ que la ventana emergente de Google necesita para devolver el resultado a la pág
 | `EFFORT_ROUTING` / `EFFORT_AGENTS` / `EFFORT_BRIEF` | Profundidad de razonamiento por tarea; menor = más rápido y barato |
 | `GOOGLE_CLIENT_ID` | ID de cliente OAuth para iniciar sesión con Google (obligatorio con `LLM_MODE=anthropic`) |
 | `SESSION_SECRET` | Secreto de al menos 32 caracteres que firma la cookie de sesión (obligatorio con `LLM_MODE=anthropic`); cambiarlo cierra todas las sesiones |
+| `CONVERSATIONS_PER_DAY_PER_USER` | Conversaciones que cada cuenta puede iniciar cada 24 horas (por defecto 2) |
+| `UNLIMITED_EMAILS` | Correos, separados por coma, de las cuentas sin cupo de conversaciones |
 | `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP`, `MESSAGES_PER_DAY_TOTAL` | Límites anti-abuso para controlar el gasto |
 | `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Aviso por correo de cada lead con EmailJS (opcional); la cuenta debe permitir la API fuera del navegador |
 | `ADMIN_TOKEN` | Habilita `GET /api/admin/leads` con `Authorization: Bearer <token>` |
@@ -135,6 +153,7 @@ Para Fly.io ya está listo `fly.toml`. Antes del primer despliegue con inicio de
 
 ```bash
 fly secrets set SESSION_SECRET=$(openssl rand -hex 32)
+fly secrets set UNLIMITED_EMAILS=tu-correo@gmail.com   # opcional: tus cuentas sin cupo
 fly deploy --ha=false   # publica la app con su volumen en /data
 ```
 
@@ -151,8 +170,8 @@ sesión; haría falta `SameSite=None`, `credentials: 'include'` en el frontend y
 
 - La IP del cliente no se guarda: solo un hash con sal (`HASH_SALT`) para limitar el abuso.
 - Para usar el panel hay que iniciar sesión con Google. De la cuenta se guardan su identificador, el nombre y
-  el correo, desde el primer momento, para identificar al visitante y ligarle sus conversaciones. No se accede
-  a su buzón, sus contactos ni sus archivos.
+  el correo, desde el primer momento, para identificar al visitante, ligarle sus conversaciones y aplicar el
+  cupo diario. No se accede a su buzón, sus contactos ni sus archivos.
 - El resumen y los datos de contacto (nombre y correo vienen prellenados con los de Google y se pueden cambiar)
   se envían únicamente al final, con consentimiento explícito.
 - Las estimaciones se muestran como orientativas; la cotización formal se hace en una sesión de diagnóstico.

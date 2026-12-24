@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, Chip, Container, Stack, Typography } from '@mui/material';
 import { AGENTS, AGENT_IDS } from '@validador/shared';
 import { CONSULTANT_NAME } from '../config';
+import { describeExhausted, describeRemaining, isExhausted } from '../lib/quota';
 import type { Session } from '../lib/useSession';
 import AgentAvatar from './AgentAvatar';
 import Composer from './Composer';
@@ -32,6 +33,8 @@ interface Props {
 const Intro = ({ session, onStart, disabled, error, unsent }: Props) => {
   const [example, setExample] = useState('');
   const signedIn = Boolean(session.user);
+  const exhausted = isExhausted(session.quota);
+  const remaining = describeRemaining(session.quota);
 
   return (
     <Box component="main" sx={{ flex: 1 }}>
@@ -51,15 +54,29 @@ const Intro = ({ session, onStart, disabled, error, unsent }: Props) => {
           <Composer
             onSend={onStart}
             disabled={disabled || !signedIn}
+            blocked={exhausted}
             seed={example || unsent}
             minRows={3}
             autoFocus
             placeholder="Ej. Quiero una app para que mis clientes hagan pedidos y les avise cuándo están listos…"
           />
-          {error && (
-            <Typography color="error" variant="body2" sx={{ mt: 1 }} role="alert">
-              {error}
-            </Typography>
+          {exhausted && session.quota ? (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              {describeExhausted(session.quota)}
+            </Alert>
+          ) : (
+            <>
+              {error && (
+                <Typography color="error" variant="body2" sx={{ mt: 1 }} role="alert">
+                  {error}
+                </Typography>
+              )}
+              {remaining && (
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+                  {remaining}
+                </Typography>
+              )}
+            </>
           )}
           {!signedIn && (
             <Box sx={{ mt: 2 }}>
@@ -85,7 +102,7 @@ const Intro = ({ session, onStart, disabled, error, unsent }: Props) => {
                 variant="outlined"
                 // Without a session the example only fills the box, so it is there once the visitor signs in.
                 onClick={() => (signedIn ? onStart(item) : setExample(item))}
-                disabled={disabled}
+                disabled={disabled || exhausted}
                 sx={{ maxWidth: '100%', height: 'auto', py: 0.75, '& .MuiChip-label': { whiteSpace: 'normal' } }}
               />
             ))}

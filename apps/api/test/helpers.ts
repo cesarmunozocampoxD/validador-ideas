@@ -14,13 +14,16 @@ export const BETO: GoogleProfile = { sub: 'google-beto', email: 'beto@example.co
 const ACCOUNTS: Record<string, GoogleProfile> = { 'token-ana': ANA, 'token-beto': BETO };
 export const verifyGoogleToken: GoogleTokenVerifier = async (idToken) => ACCOUNTS[idToken] ?? null;
 
+// One secret for every test app, so a cookie stays valid across apps that share a database (a "restart").
+const SESSION_SECRET = 'secreto-de-pruebas-de-al-menos-32-caracteres';
+
 export const createTestApp = (
   repo: Repository,
   env: Record<string, string> = {},
   deps: Partial<Parameters<typeof createApp>[0]> = {},
 ): App =>
   createApp({
-    config: loadConfig({ LLM_MODE: 'mock', WEB_DIST_PATH: './no-existe', ...env }),
+    config: loadConfig({ LLM_MODE: 'mock', WEB_DIST_PATH: './no-existe', SESSION_SECRET, ...env }),
     repo,
     llm: createMockProvider(0),
     notify: async () => true,
