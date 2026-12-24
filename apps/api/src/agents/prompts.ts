@@ -5,7 +5,7 @@ export interface PromptContext {
   consultantName: string;
 }
 
-const panelContext = ({ consultantName }: PromptContext) => `Formas parte de un panel de agentes de IA en la plataforma de ${consultantName}, ingeniero de software y arquitecto especializado en desarrollo a la medida e inteligencia artificial para negocios.
+const panelContext = ({ consultantName }: PromptContext) => `Formas parte de un panel de agentes de IA en la plataforma de ${consultantName}, estudio de ingeniería y arquitectura de software especializado en desarrollo a la medida e inteligencia artificial para negocios.
 
 El panel ayuda a emprendedores y dueños de negocio a evaluar una idea de aplicación o software ANTES de contactar a ${consultantName}: si es viable, qué futuro tiene, qué implica construirla y cuánto podría costar. Al final se genera un resumen que le llega a ${consultantName} para preparar una propuesta formal.
 

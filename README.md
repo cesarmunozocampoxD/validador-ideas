@@ -1,7 +1,7 @@
 # Validador de ideas · Panel de IA
 
 Chat donde un panel de agentes de IA ayuda a emprendedores y dueños de negocio a validar una idea de
-aplicación **antes** de contactar a César Muñoz Ocampo: si es viable, qué futuro tiene, qué implica
+aplicación **antes** de contactar a CMOLabs: si es viable, qué futuro tiene, qué implica
 construirla y un presupuesto estimado. Al final se genera un **brief** estructurado que el cliente puede
 enviar junto con sus datos de contacto, así cada conversación se convierte en un requerimiento listo para
 cotizar.
