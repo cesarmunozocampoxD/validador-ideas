@@ -34,9 +34,9 @@ estructuradas con el esquema de `packages/shared/src/brief.ts`.
 ## Estructura
 
 ```
-apps/api        API en Node + Hono: orquestación de agentes, SQLite, límites anti-abuso, correo
+apps/api        API en Node + Hono: orquestación de agentes, sesiones con Google, SQLite, límites anti-abuso, correo
 apps/web        Frontend en React 19 + Vite + MUI
-packages/shared Tipos y esquemas compartidos (agentes, eventos del chat, brief, lead)
+packages/shared Tipos y esquemas compartidos (agentes, eventos del chat, sesión, brief, lead)
 ```
 
 Archivos clave:
@@ -56,9 +56,11 @@ cp apps/api/.env.example apps/api/.env   # ajusta LLM_MODE y credenciales
 npm run dev                              # API en :8787, web en http://localhost:5180
 ```
 
-- `LLM_MODE=mock` da respuestas de ejemplo sin IA ni costo (útil para trabajar la interfaz).
+- `LLM_MODE=mock` da respuestas de ejemplo sin IA ni costo (útil para trabajar la interfaz). Si además
+  `GOOGLE_CLIENT_ID` está vacío, el panel entra con una cuenta de prueba en lugar de pasar por Google.
 - `LLM_MODE=anthropic` usa Claude. En tu máquina basta con iniciar sesión con `ant auth login`
-  (o definir `ANTHROPIC_API_KEY` en `apps/api/.env`).
+  (o definir `ANTHROPIC_API_KEY` en `apps/api/.env`). En este modo el API no arranca sin
+  `GOOGLE_CLIENT_ID` y `SESSION_SECRET` (ver [Inicio de sesión con Google](#inicio-de-sesión-con-google)).
 
 ```bash
 npm run typecheck   # TypeScript en todos los paquetes
@@ -67,6 +69,36 @@ npm run build       # web → apps/web/dist, API → apps/api/dist
 npm start           # API de producción; sirve también el frontend compilado
 ```
 
+## Inicio de sesión con Google
+
+Nadie conversa con el panel sin iniciar sesión: `POST /api/chat` y las rutas de `/api/conversations/*`
+responden `401` sin sesión, y cada conversación solo existe para la cuenta que la creó (a las demás se les
+responde `404`).
+
+1. El navegador muestra el botón de Google Identity Services y recibe un *ID token*.
+2. `POST /api/auth/google` lo verifica en el servidor con las claves públicas de Google: firma, `aud` (nuestro
+   client ID), `iss`, `exp` y correo verificado.
+3. El API abre su propia sesión en una cookie firmada (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 días). El ID
+   token vence en una hora y no se guarda ni se usa como sesión.
+
+`GET /api/me` devuelve la cuenta activa y `POST /api/auth/logout` cierra la sesión. Se acepta cualquier cuenta
+de Google con correo verificado (Gmail o Google Workspace) y solo se piden los scopes `openid email profile`.
+
+### Crear el client ID de OAuth
+
+1. En [Google Cloud Console → Credenciales](https://console.cloud.google.com/apis/credentials) crea un
+   **ID de cliente de OAuth** de tipo **Aplicación web** (la consola pide configurar antes la pantalla de
+   consentimiento).
+2. En **Orígenes autorizados de JavaScript** agrega `https://validador-ideas.fly.dev` y, para desarrollo,
+   `http://localhost:5180` y `http://localhost`. No hacen falta URI de redireccionamiento: el botón abre una
+   ventana emergente.
+3. Copia el ID de cliente a `GOOGLE_CLIENT_ID`. Es un identificador público y no hay *client secret* que guardar.
+4. Genera el secreto de la cookie con `openssl rand -hex 32` y guárdalo en `SESSION_SECRET`.
+
+El frontend no necesita el client ID al compilar: lo recibe del API en `GET /api/me`. El API envía
+`Cross-Origin-Opener-Policy: same-origin-allow-popups` y `Referrer-Policy: strict-origin-when-cross-origin`,
+que la ventana emergente de Google necesita para devolver el resultado a la página.
+
 ## Configuración del API (`apps/api/.env`)
 
 | Variable | Para qué sirve |
@@ -74,6 +106,8 @@ npm start           # API de producción; sirve también el frontend compilado
 | `ANTHROPIC_API_KEY` | Clave de Claude (obligatoria en el servidor de producción) |
 | `ANTHROPIC_MODEL` | Modelo (por defecto `claude-opus-5-5`) |
 | `EFFORT_ROUTING` / `EFFORT_AGENTS` / `EFFORT_BRIEF` | Profundidad de razonamiento por tarea; menor = más rápido y barato |
+| `GOOGLE_CLIENT_ID` | ID de cliente OAuth para iniciar sesión con Google (obligatorio con `LLM_MODE=anthropic`) |
+| `SESSION_SECRET` | Secreto de al menos 32 caracteres que firma la cookie de sesión (obligatorio con `LLM_MODE=anthropic`); cambiarlo cierra todas las sesiones |
 | `MAX_TURNS_PER_CONVERSATION`, `MESSAGES_PER_HOUR_PER_IP`, `CONVERSATIONS_PER_DAY_PER_IP`, `MESSAGES_PER_DAY_TOTAL` | Límites anti-abuso para controlar el gasto |
 | `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY` | Aviso por correo de cada lead con EmailJS (opcional); la cuenta debe permitir la API fuera del navegador |
 | `ADMIN_TOKEN` | Habilita `GET /api/admin/leads` con `Authorization: Bearer <token>` |
@@ -92,18 +126,33 @@ el mismo dominio. Funciona en Render, Railway, Fly.io o cualquier VPS:
 ```bash
 docker build -t validador-ideas .
 docker run -p 8787:8787 -v validador-data:/data \
-  -e ANTHROPIC_API_KEY=... -e HASH_SALT=... validador-ideas
+  -e ANTHROPIC_API_KEY=... -e HASH_SALT=... \
+  -e GOOGLE_CLIENT_ID=... -e SESSION_SECRET=... validador-ideas
 ```
 
-Para Fly.io ya está listo `fly.toml`: `fly deploy --ha=false` publica la app con su volumen en `/data`.
+Para Fly.io ya está listo `fly.toml`. Antes del primer despliegue con inicio de sesión, pon tu client ID en
+`GOOGLE_CLIENT_ID` (en `fly.toml` o como secreto) y define el secreto de la cookie:
 
-Monta un volumen persistente en `/data` para conservar la base de datos SQLite.
+```bash
+fly secrets set SESSION_SECRET=$(openssl rand -hex 32)
+fly deploy --ha=false   # publica la app con su volumen en /data
+```
 
-**Opción B: separados.** Frontend estático (Vercel, Netlify o GitHub Pages) con `VITE_API_URL` apuntando al
-API, y el API en un servicio de Node con `ALLOWED_ORIGINS` igual al dominio del frontend.
+Monta un volumen persistente en `/data` para conservar la base de datos SQLite. El esquema se actualiza solo al
+arrancar (`PRAGMA user_version`); las conversaciones anónimas de antes del inicio de sesión se conservan sin
+dueño y solo se pueden consultar con `ADMIN_TOKEN`.
+
+**Opción B: separados (sin soporte por ahora).** Frontend estático (Vercel, Netlify o GitHub Pages) con
+`VITE_API_URL` apuntando al API, y el API en un servicio de Node con `ALLOWED_ORIGINS` igual al dominio del
+frontend. La cookie de sesión es del mismo origen, así que con el API en otro dominio no se puede iniciar
+sesión; haría falta `SameSite=None`, `credentials: 'include'` en el frontend y `credentials: true` en CORS.
 
 ## Privacidad
 
 - La IP del cliente no se guarda: solo un hash con sal (`HASH_SALT`) para limitar el abuso.
-- Los datos de contacto se piden únicamente al final, con consentimiento explícito.
+- Para usar el panel hay que iniciar sesión con Google. De la cuenta se guardan su identificador, el nombre y
+  el correo, desde el primer momento, para identificar al visitante y ligarle sus conversaciones. No se accede
+  a su buzón, sus contactos ni sus archivos.
+- El resumen y los datos de contacto (nombre y correo vienen prellenados con los de Google y se pueden cambiar)
+  se envían únicamente al final, con consentimiento explícito.
 - Las estimaciones se muestran como orientativas; la cotización formal se hace en una sesión de diagnóstico.

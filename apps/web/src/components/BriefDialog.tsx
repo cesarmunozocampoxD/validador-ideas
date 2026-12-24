@@ -16,7 +16,7 @@ import {
 import Close from '@mui/icons-material/Close';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlineOutlined';
-import type { Brief } from '@validador/shared';
+import type { Brief, SessionUser } from '@validador/shared';
 import { CONSULTANT_NAME, PORTFOLIO_URL } from '../config';
 import { generateBrief } from '../lib/api';
 import { briefToMarkdown } from '../lib/format';
@@ -29,10 +29,11 @@ interface Props {
   conversationId: string | null;
   messageCount: number;
   hasLead: boolean;
+  user: SessionUser | null;
   onLeadSent: () => void;
 }
 
-const BriefDialog = ({ open, onClose, conversationId, messageCount, hasLead, onLeadSent }: Props) => {
+const BriefDialog = ({ open, onClose, conversationId, messageCount, hasLead, user, onLeadSent }: Props) => {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const [result, setResult] = useState<{ brief: Brief; messageCount: number } | null>(null);
@@ -112,7 +113,7 @@ const BriefDialog = ({ open, onClose, conversationId, messageCount, hasLead, onL
                 trabajo en <a href={PORTFOLIO_URL}>su portafolio</a>.
               </Alert>
             ) : (
-              conversationId && <LeadForm conversationId={conversationId} onSent={onLeadSent} />
+              conversationId && <LeadForm conversationId={conversationId} user={user} onSent={onLeadSent} />
             )}
           </Stack>
         )}

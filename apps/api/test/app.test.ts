@@ -1,50 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ChatEvent } from '@validador/shared';
-import { createApp } from '../src/app';
-import { loadConfig } from '../src/config';
 import { createRepository, type Repository } from '../src/lib/db';
 import type { LeadNotification } from '../src/lib/notify';
-import { createMockProvider } from '../src/llm/mock';
-
-const parseSse = (body: string): ChatEvent[] =>
-  body
-    .split('\n')
-    .filter((line) => line.startsWith('data: '))
-    .map((line) => JSON.parse(line.slice(6)) as ChatEvent);
+import { chat as chatWith, createTestApp, post, signIn, type App } from './helpers';
 
 describe('API', () => {
   let repo: Repository;
   let notifications: LeadNotification[];
-  let app: ReturnType<typeof createApp>;
+  let app: App;
+  let cookie: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     repo = createRepository(':memory:');
     notifications = [];
-    const config = loadConfig({ LLM_MODE: 'mock', MAX_TURNS_PER_CONVERSATION: '2', WEB_DIST_PATH: './no-existe' });
-    app = createApp({
-      config,
+    app = createTestApp(
       repo,
-      llm: createMockProvider(0),
-      notify: async (n) => {
-        notifications.push(n);
-        return true;
+      { MAX_TURNS_PER_CONVERSATION: '2' },
+      {
+        notify: async (n) => {
+          notifications.push(n);
+          return true;
+        },
       },
-    });
+    );
+    cookie = await signIn(app);
   });
 
   afterEach(() => repo.close());
 
-  const chat = async (message: string, conversationId?: string) => {
-    const res = await app.request('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, conversationId }),
-    });
-    return { res, events: res.headers.get('content-type')?.includes('text/event-stream') ? parseSse(await res.text()) : [] };
-  };
+  const chat = (message: string, conversationId?: string) => chatWith(app, cookie, message, conversationId);
 
   it('streams a panel turn and persists it', async () => {
-    const { res, events } = await chat('Quiero una app para agendar citas en mi barbería');
+    const { res, events, conversationId } = await chat('Quiero una app para agendar citas en mi barbería');
     expect(res.status).toBe(200);
 
     const types = events.map((e) => e.type);
@@ -55,8 +41,7 @@ describe('API', () => {
     const ended = events.filter((e) => e.type === 'agent_end');
     expect(ended.map((e) => e.message.agent)).toEqual(['moderador', 'negocio']);
 
-    const conversationId = (events[0] as Extract<ChatEvent, { type: 'conversation' }>).conversationId;
-    const state = await (await app.request(`/api/conversations/${conversationId}`)).json();
+    const state = await (await app.request(`/api/conversations/${conversationId}`, { headers: { Cookie: cookie } })).json();
     expect(state.messages).toHaveLength(3);
     expect(state.turnsLeft).toBe(1);
   });
@@ -67,26 +52,19 @@ describe('API', () => {
   });
 
   it('enforces the per-conversation turn limit', async () => {
-    const first = await chat('Idea de marketplace');
-    const id = (first.events[0] as Extract<ChatEvent, { type: 'conversation' }>).conversationId;
+    const { conversationId: id } = await chat('Idea de marketplace');
     expect((await chat('¿Cuánto costaría?', id)).res.status).toBe(200);
     expect((await chat('¿Y en cuánto tiempo?', id)).res.status).toBe(429);
   });
 
   it('requires a brief before accepting a lead, then notifies once', async () => {
-    const { events } = await chat('Quiero un asistente de IA para mi tienda');
-    const id = (events[0] as Extract<ChatEvent, { type: 'conversation' }>).conversationId;
+    const { conversationId: id } = await chat('Quiero un asistente de IA para mi tienda');
     const lead = { name: 'Ana López', email: 'ana@example.com', consent: true };
-    const postLead = () =>
-      app.request(`/api/conversations/${id}/lead`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(lead),
-      });
+    const postLead = () => app.request(`/api/conversations/${id}/lead`, post(lead, cookie));
 
     expect((await postLead()).status).toBe(409);
 
-    const briefRes = await app.request(`/api/conversations/${id}/brief`, { method: 'POST' });
+    const briefRes = await app.request(`/api/conversations/${id}/brief`, { method: 'POST', headers: { Cookie: cookie } });
     expect(briefRes.status).toBe(200);
     expect((await briefRes.json()).brief.budget.currency).toBe('MXN');
 
@@ -97,41 +75,18 @@ describe('API', () => {
   });
 
   it('enforces the global daily message cap across clients', async () => {
-    const limited = createApp({
-      config: loadConfig({ LLM_MODE: 'mock', MESSAGES_PER_DAY_TOTAL: '1', WEB_DIST_PATH: './no-existe' }),
-      repo,
-      llm: createMockProvider(0),
-      notify: async () => true,
-    });
-    const send = () =>
-      limited.request('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'Una idea' }),
-      });
-    const first = await send();
-    expect(first.status).toBe(200);
-    await first.text();
-    expect((await send()).status).toBe(429);
+    const limited = createTestApp(repo, { MESSAGES_PER_DAY_TOTAL: '1' });
+    expect((await chatWith(limited, await signIn(limited, 'token-ana'), 'Una idea')).res.status).toBe(200);
+    expect((await chatWith(limited, await signIn(limited, 'token-beto'), 'Una idea')).res.status).toBe(429);
   });
 
   it('limits by the configured client IP header, ignoring a forged X-Forwarded-For', async () => {
-    const limited = createApp({
-      config: loadConfig({
-        LLM_MODE: 'mock',
-        TRUST_PROXY: 'true',
-        CLIENT_IP_HEADER: 'fly-client-ip',
-        CONVERSATIONS_PER_DAY_PER_IP: '1',
-        WEB_DIST_PATH: './no-existe',
-      }),
-      repo,
-      llm: createMockProvider(0),
-      notify: async () => true,
-    });
+    const limited = createTestApp(repo, { TRUST_PROXY: 'true', CLIENT_IP_HEADER: 'fly-client-ip', CONVERSATIONS_PER_DAY_PER_IP: '1' });
+    const session = await signIn(limited);
     const send = async (realIp: string, forged: string) => {
       const res = await limited.request('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Fly-Client-IP': realIp, 'X-Forwarded-For': forged },
+        headers: { 'Content-Type': 'application/json', Cookie: session, 'Fly-Client-IP': realIp, 'X-Forwarded-For': forged },
         body: JSON.stringify({ message: 'Una idea' }),
       });
       await res.text();

@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import Send from '@mui/icons-material/Send';
+import type { SessionUser } from '@validador/shared';
 import { CONSULTANT_NAME } from '../config';
 import { sendLead } from '../lib/api';
 
 interface Props {
   conversationId: string;
+  /** The signed-in account: its name and email are a starting point the visitor can change. */
+  user: SessionUser | null;
   onSent: () => void;
 }
 
-const LeadForm = ({ conversationId, onSent }: Props) => {
-  const [form, setForm] = useState({ name: '', email: '', company: '', phone: '' });
+const LeadForm = ({ conversationId, user, onSent }: Props) => {
+  const [form, setForm] = useState({ name: user?.name ?? '', email: user?.email ?? '', company: '', phone: '' });
   const [consent, setConsent] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -11,7 +11,15 @@ const activeAgents = (state: ChatState): Set<AgentId> => {
   return new Set(state.drafts.map((d) => d.agent));
 };
 
-export const BriefButton = ({ state, onOpenBrief, fullWidth = false }: { state: ChatState; onOpenBrief: () => void; fullWidth?: boolean }) => {
+interface BriefButtonProps {
+  state: ChatState;
+  onOpenBrief: () => void;
+  /** The brief needs a session; without one the button waits for the visitor to sign in again. */
+  disabled: boolean;
+  fullWidth?: boolean;
+}
+
+export const BriefButton = ({ state, onOpenBrief, disabled, fullWidth = false }: BriefButtonProps) => {
   if (state.hasLead) {
     return (
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'success.main' }}>
@@ -26,7 +34,7 @@ export const BriefButton = ({ state, onOpenBrief, fullWidth = false }: { state: 
       variant={state.readyForBrief ? 'contained' : 'outlined'}
       startIcon={<DescriptionOutlined />}
       onClick={onOpenBrief}
-      disabled={!hasUserMessage || state.phase !== 'idle'}
+      disabled={disabled || !hasUserMessage || state.phase !== 'idle'}
       fullWidth={fullWidth}
     >
       {state.readyForBrief ? 'Generar resumen' : 'Ver resumen preliminar'}
@@ -37,9 +45,10 @@ export const BriefButton = ({ state, onOpenBrief, fullWidth = false }: { state: 
 interface Props {
   state: ChatState;
   onOpenBrief: () => void;
+  briefDisabled: boolean;
 }
 
-const PanelSidebar = ({ state, onOpenBrief }: Props) => {
+const PanelSidebar = ({ state, onOpenBrief, briefDisabled }: Props) => {
   const active = activeAgents(state);
   return (
     <Stack spacing={3} sx={{ position: 'sticky', top: 88 }}>
@@ -71,7 +80,7 @@ const PanelSidebar = ({ state, onOpenBrief }: Props) => {
             ? 'El panel ya tiene suficiente información. Genera tu brief con alcance, riesgos y presupuesto estimado.'
             : 'Sigue conversando para un resumen más preciso, o genera uno preliminar cuando quieras.'}
         </Typography>
-        <BriefButton state={state} onOpenBrief={onOpenBrief} fullWidth />
+        <BriefButton state={state} onOpenBrief={onOpenBrief} disabled={briefDisabled} fullWidth />
         {state.turnsLeft !== null && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
             Mensajes disponibles en esta conversación: {state.turnsLeft}

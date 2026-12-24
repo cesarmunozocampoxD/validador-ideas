@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Box, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
 import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import { LIMITS } from '@validador/shared';
@@ -9,10 +9,17 @@ interface Props {
   placeholder?: string;
   minRows?: number;
   autoFocus?: boolean;
+  /** Text to put in the box whenever it changes: an example, or a message that could not be sent. */
+  seed?: string;
 }
 
-const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensaje…', minRows = 1, autoFocus = false }: Props) => {
-  const [value, setValue] = useState('');
+const Composer = ({ onSend, disabled = false, placeholder = 'Escribe tu mensaje…', minRows = 1, autoFocus = false, seed = '' }: Props) => {
+  const [value, setValue] = useState(seed);
+
+  useEffect(() => {
+    if (seed) setValue(seed);
+  }, [seed]);
+
   const trimmed = value.trim();
   const nearLimit = value.length > LIMITS.maxMessageChars * 0.85;
 

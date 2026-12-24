@@ -5,16 +5,20 @@ import { Hono, type Context } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { csrf } from 'hono/csrf';
+import { createMiddleware } from 'hono/factory';
 import { secureHeaders } from 'hono/secure-headers';
 import { streamSSE } from 'hono/streaming';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
-import { LeadSchema, LIMITS, type ChatEvent, type ConversationState } from '@validador/shared';
+import { LeadSchema, LIMITS, type ChatEvent, type ConversationState, type SessionState } from '@validador/shared';
 import type { Config } from './config';
-import type { Repository } from './lib/db';
+import type { Repository, User } from './lib/db';
+import type { GoogleTokenVerifier } from './lib/google';
 import type { Notifier } from './lib/notify';
 import { RateLimiter } from './lib/rateLimit';
+import { createSessions } from './lib/session';
 import { LlmRefusalError, type LlmProvider } from './llm/types';
 import { runTurn } from './orchestrator';
 import { countUserTurns } from './agents/transcript';
@@ -24,14 +28,21 @@ interface AppDeps {
   repo: Repository;
   llm: LlmProvider;
   notify: Notifier;
+  /** Null turns Google sign-in off; with LLM_MODE=mock the API then signs in a test account instead. */
+  verifyGoogleToken: GoogleTokenVerifier | null;
 }
+
+type Env = { Variables: { user: User } };
 
 const ChatRequestSchema = z.object({
   conversationId: z.uuid().optional(),
   message: z.string().trim().min(1).max(LIMITS.maxMessageChars),
 });
 
+const CredentialSchema = z.object({ credential: z.string().min(1) });
+
 const HOUR = 60 * 60 * 1000;
+const DEMO_ACCOUNT = { sub: 'demo', email: 'demo@example.com', name: 'Cuenta de prueba' };
 
 const describeError = (error: unknown): string => {
   if (error instanceof LlmRefusalError) return error.message;
@@ -41,8 +52,10 @@ const describeError = (error: unknown): string => {
   return 'Ocurrió un problema al generar la respuesta. Intenta de nuevo.';
 };
 
-export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
-  const app = new Hono();
+export const createApp = ({ config, repo, llm, notify, verifyGoogleToken }: AppDeps) => {
+  const app = new Hono<Env>();
+  const sessions = createSessions(config.sessionSecret);
+  const demoLogin = !verifyGoogleToken && config.LLM_MODE === 'mock';
   const messageLimiter = new RateLimiter(config.MESSAGES_PER_HOUR_PER_IP, HOUR);
   const conversationLimiter = new RateLimiter(config.CONVERSATIONS_PER_DAY_PER_IP, 24 * HOUR);
   const busy = new Set<string>();
@@ -60,6 +73,36 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
   };
   const hashClient = (ip: string) => createHash('sha256').update(`${config.HASH_SALT}:${ip}`).digest('hex').slice(0, 32);
 
+  const currentUser = async (c: Context): Promise<User | null> => {
+    const userId = await sessions.userId(c);
+    return userId === null ? null : repo.getUser(userId);
+  };
+
+  const sessionState = (user: User | null): SessionState => ({
+    user: user && { name: user.name, email: user.email },
+    googleClientId: verifyGoogleToken ? (config.GOOGLE_CLIENT_ID ?? null) : null,
+    demoLogin,
+  });
+
+  const signIn = async (c: Context, profile: { sub: string; email: string; name: string }) => {
+    const user = repo.upsertUser(profile);
+    await sessions.start(c, user.id);
+    return c.json(sessionState(user));
+  };
+
+  const requireUser = createMiddleware<Env>(async (c, next) => {
+    const user = await currentUser(c);
+    if (!user) return c.json({ error: 'Inicia sesión con Google para continuar.' }, 401);
+    c.set('user', user);
+    await next();
+  });
+
+  /** The conversation only if it belongs to the signed-in account; someone else's looks like it doesn't exist. */
+  const ownConversation = (c: Context<Env>, id: string) => {
+    const conversation = repo.getConversation(id);
+    return conversation && conversation.userId === c.get('user').id ? conversation : null;
+  };
+
   const conversationState = (id: string): ConversationState | null => {
     const conversation = repo.getConversation(id);
     if (!conversation) return null;
@@ -73,11 +116,49 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
     };
   };
 
-  app.use('*', secureHeaders());
+  // Google's sign-in popup has to talk back to the page that opened it and must see which origin asked for it;
+  // the defaults (COOP same-origin, Referrer-Policy no-referrer) break both.
+  app.use('*', secureHeaders({ crossOriginOpenerPolicy: 'same-origin-allow-popups', referrerPolicy: 'strict-origin-when-cross-origin' }));
   app.use('/api/*', cors({ origin: config.allowedOrigins, allowMethods: ['GET', 'POST'] }));
   app.use('/api/*', bodyLimit({ maxSize: 16 * 1024 }));
+  // Answers depend on the session cookie, so nothing in between may cache them.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
+  });
+  // A form on another site must not be able to sign a visitor in to someone else's account.
+  app.use('/api/auth/*', csrf());
 
   app.get('/api/health', (c) => c.json({ ok: true, mode: config.LLM_MODE }));
+
+  app.get('/api/me', async (c) => c.json(sessionState(await currentUser(c))));
+
+  if (verifyGoogleToken) {
+    app.post('/api/auth/google', async (c) => {
+      const parsed = CredentialSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: 'Falta la credencial de Google.' }, 400);
+
+      let profile;
+      try {
+        profile = await verifyGoogleToken(parsed.data.credential);
+      } catch (error) {
+        console.error('[auth] No se pudo verificar el token con Google', error);
+        return c.json({ error: 'No pudimos comunicarnos con Google. Intenta de nuevo en un momento.' }, 503);
+      }
+      if (!profile) return c.json({ error: 'No pudimos verificar tu cuenta de Google. Intenta iniciar sesión de nuevo.' }, 401);
+      return signIn(c, profile);
+    });
+  } else if (demoLogin) {
+    app.post('/api/auth/demo', (c) => signIn(c, DEMO_ACCOUNT));
+  }
+
+  app.post('/api/auth/logout', (c) => {
+    sessions.end(c);
+    return c.json({ ok: true });
+  });
+
+  app.use('/api/chat', requireUser);
+  app.use('/api/conversations/*', requireUser);
 
   app.post('/api/chat', async (c) => {
     const parsed = ChatRequestSchema.safeParse(await c.req.json().catch(() => null));
@@ -94,13 +175,13 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
 
     let conversationId = parsed.data.conversationId;
     if (conversationId) {
-      if (!repo.getConversation(conversationId)) return c.json({ error: 'La conversación no existe.' }, 404);
+      if (!ownConversation(c, conversationId)) return c.json({ error: 'La conversación no existe.' }, 404);
       if (countUserTurns(repo.getMessages(conversationId)) >= config.MAX_TURNS_PER_CONVERSATION) {
         return c.json({ error: `Llegaste al límite de mensajes de esta conversación. Genera el resumen para continuar con ${config.CONSULTANT_NAME}.` }, 429);
       }
     } else {
       if (!conversationLimiter.take(ip)) return c.json({ error: 'Alcanzaste el límite de conversaciones por hoy.' }, 429);
-      conversationId = repo.createConversation(hashClient(ip)).id;
+      conversationId = repo.createConversation(hashClient(ip), c.get('user').id).id;
     }
 
     if (busy.has(conversationId)) return c.json({ error: 'El panel todavía está respondiendo tu mensaje anterior.' }, 409);
@@ -137,13 +218,14 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
   });
 
   app.get('/api/conversations/:id', (c) => {
-    const state = conversationState(c.req.param('id'));
+    const id = c.req.param('id');
+    const state = ownConversation(c, id) && conversationState(id);
     return state ? c.json(state) : c.json({ error: 'La conversación no existe.' }, 404);
   });
 
   app.post('/api/conversations/:id/brief', async (c) => {
     const id = c.req.param('id');
-    if (!repo.getConversation(id)) return c.json({ error: 'La conversación no existe.' }, 404);
+    if (!ownConversation(c, id)) return c.json({ error: 'La conversación no existe.' }, 404);
     const messages = repo.getMessages(id);
     if (countUserTurns(messages) === 0) return c.json({ error: 'Cuéntale tu idea al panel antes de generar el resumen.' }, 400);
 
@@ -163,7 +245,7 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
 
   app.post('/api/conversations/:id/lead', async (c) => {
     const id = c.req.param('id');
-    if (!repo.getConversation(id)) return c.json({ error: 'La conversación no existe.' }, 404);
+    if (!ownConversation(c, id)) return c.json({ error: 'La conversación no existe.' }, 404);
     const stored = repo.getBrief(id);
     if (!stored) return c.json({ error: 'Genera el resumen antes de enviar tus datos.' }, 409);
     if (repo.hasLead(id)) return c.json({ error: 'Ya enviaste tus datos para esta conversación.' }, 409);

@@ -2,19 +2,22 @@ import { useEffect, useRef } from 'react';
 import { Alert, Box, Container, Stack, Typography } from '@mui/material';
 import { CONSULTANT_NAME } from '../config';
 import type { ChatState } from '../lib/useChat';
+import type { Session } from '../lib/useSession';
 import Composer from './Composer';
 import { AgentMessage, TypingDots, UserMessage } from './Message';
 import PanelSidebar, { BriefButton } from './PanelSidebar';
+import SignIn from './SignIn';
 
 interface Props {
   state: ChatState;
+  session: Session;
   onSend: (text: string) => void;
   onOpenBrief: () => void;
 }
 
 const isNearBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
 
-const ChatView = ({ state, onSend, onOpenBrief }: Props) => {
+const ChatView = ({ state, session, onSend, onOpenBrief }: Props) => {
   const endRef = useRef<HTMLDivElement>(null);
   const draftLength = state.drafts.reduce((sum, d) => sum + d.text.length, 0);
   const lastCount = useRef(0);
@@ -33,7 +36,7 @@ const ChatView = ({ state, onSend, onOpenBrief }: Props) => {
   return (
     <Container component="main" maxWidth="lg" sx={{ flex: 1, display: 'grid', gap: 5, gridTemplateColumns: { xs: '1fr', md: '260px 1fr' }, py: { xs: 3, md: 5 } }}>
       <Box sx={{ display: { xs: 'none', md: 'block' } }}>
-        <PanelSidebar state={state} onOpenBrief={onOpenBrief} />
+        <PanelSidebar state={state} onOpenBrief={onOpenBrief} briefDisabled={!session.user} />
       </Box>
 
       <Box sx={{ minWidth: 0, maxWidth: 760, width: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -60,14 +63,16 @@ const ChatView = ({ state, onSend, onOpenBrief }: Props) => {
 
         <Box sx={{ position: 'sticky', bottom: 0, pt: 1.5, pb: { xs: 2, md: 3 }, bgcolor: 'background.default' }}>
           <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 1.5 }}>
-            <BriefButton state={state} onOpenBrief={onOpenBrief} />
+            <BriefButton state={state} onOpenBrief={onOpenBrief} disabled={!session.user} />
           </Box>
-          {outOfTurns ? (
+          {!session.user ? (
+            <SignIn session={session} reason="Tu sesión terminó. Inicia sesión de nuevo para seguir con esta conversación." />
+          ) : outOfTurns ? (
             <Alert severity="info">
               Llegaste al límite de mensajes de esta conversación. Genera tu resumen para continuar con {CONSULTANT_NAME}.
             </Alert>
           ) : (
-            <Composer onSend={onSend} disabled={state.phase !== 'idle'} placeholder="Responde o pregunta lo que quieras al panel…" />
+            <Composer onSend={onSend} disabled={state.phase !== 'idle'} seed={state.unsent} placeholder="Responde o pregunta lo que quieras al panel…" />
           )}
         </Box>
       </Box>
