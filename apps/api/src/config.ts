@@ -35,7 +35,7 @@ const EnvSchema = z.object({
   EMAILJS_PRIVATE_KEY: z.string().optional(),
   ADMIN_TOKEN: z.string().min(24).optional(),
 
-  CONSULTANT_NAME: z.string().default('César Muñoz Ocampo'),
+  CONSULTANT_NAME: z.string().default('CMOLabs'),
   CONSULTANT_CONTACT_URL: z.string().default('https://cesarmunozocampoxD.github.io/cmo-porfolio/contacto'),
 });
 
