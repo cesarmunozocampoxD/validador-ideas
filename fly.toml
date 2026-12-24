@@ -11,9 +11,9 @@ primary_region = "iad"
   EMAILJS_SERVICE_ID = "service_xchk8w7"
   EMAILJS_TEMPLATE_ID = "template_pzvaktb"
   EMAILJS_PUBLIC_KEY = "BU8vUeKsP_HLmin0-"
-  # Captcha al iniciar conversación: pon aquí la clave de sitio (pública) y la secreta con
-  # `fly secrets set TURNSTILE_SECRET_KEY=...`. Sin las dos, el captcha queda apagado.
-  # TURNSTILE_SITE_KEY = ""
+  # Captcha al iniciar conversación: clave de sitio (pública). La secreta va en
+  # `fly secrets set TURNSTILE_SECRET_KEY=...`; sin ella, el captcha queda apagado.
+  TURNSTILE_SITE_KEY = "0x4AAAAAAG_9t5xnkGgmOQbJ"
 
 [mounts]
   source = "validador_data"
