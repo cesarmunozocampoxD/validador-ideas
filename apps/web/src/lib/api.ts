@@ -1,4 +1,4 @@
-import type { Brief, ChatEvent, ChatRequest, ConversationState, LeadInput } from '@validador/shared';
+import type { Brief, ChatEvent, ChatRequest, ConversationState, LeadInput, PublicConfig } from '@validador/shared';
 import { createSseParser } from './sse';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
@@ -26,6 +26,8 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   if (!res.ok) throw new ApiError(body.error ?? 'Ocurrió un error inesperado.', res.status);
   return body;
 };
+
+export const getPublicConfig = () => request<PublicConfig>('/api/config');
 
 export const getConversation = (id: string) => request<ConversationState>(`/api/conversations/${id}`);
 

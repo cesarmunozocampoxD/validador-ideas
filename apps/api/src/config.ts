@@ -25,6 +25,10 @@ const EnvSchema = z.object({
   CONVERSATIONS_PER_DAY_PER_IP: z.coerce.number().int().positive().default(8),
   MESSAGES_PER_DAY_TOTAL: z.coerce.number().int().positive().default(200),
 
+  // Both keys enable the captcha that guards new conversations; with either missing it stays off.
+  TURNSTILE_SITE_KEY: z.string().optional(),
+  TURNSTILE_SECRET_KEY: z.string().optional(),
+
   EMAILJS_SERVICE_ID: z.string().optional(),
   EMAILJS_TEMPLATE_ID: z.string().optional(),
   EMAILJS_PUBLIC_KEY: z.string().optional(),

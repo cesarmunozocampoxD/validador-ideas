@@ -12,9 +12,9 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
 import { LeadSchema, LIMITS, type ChatEvent, type ConversationState } from '@validador/shared';
 import type { Config } from './config';
+import type { CaptchaVerifier } from './lib/captcha';
 import type { Repository } from './lib/db';
 import type { Notifier } from './lib/notify';
-import { RateLimiter } from './lib/rateLimit';
 import { LlmRefusalError, type LlmProvider } from './llm/types';
 import { runTurn } from './orchestrator';
 import { countUserTurns } from './agents/transcript';
@@ -24,11 +24,13 @@ interface AppDeps {
   repo: Repository;
   llm: LlmProvider;
   notify: Notifier;
+  verifyCaptcha?: CaptchaVerifier | null;
 }
 
 const ChatRequestSchema = z.object({
   conversationId: z.uuid().optional(),
   message: z.string().trim().min(1).max(LIMITS.maxMessageChars),
+  captchaToken: z.string().min(1).max(2048).optional(),
 });
 
 const HOUR = 60 * 60 * 1000;
@@ -41,10 +43,8 @@ const describeError = (error: unknown): string => {
   return 'Ocurrió un problema al generar la respuesta. Intenta de nuevo.';
 };
 
-export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
+export const createApp = ({ config, repo, llm, notify, verifyCaptcha = null }: AppDeps) => {
   const app = new Hono();
-  const messageLimiter = new RateLimiter(config.MESSAGES_PER_HOUR_PER_IP, HOUR);
-  const conversationLimiter = new RateLimiter(config.CONVERSATIONS_PER_DAY_PER_IP, 24 * HOUR);
   const busy = new Set<string>();
 
   const clientIp = (c: Context): string => {
@@ -59,6 +59,12 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
     }
   };
   const hashClient = (ip: string) => createHash('sha256').update(`${config.HASH_SALT}:${ip}`).digest('hex').slice(0, 32);
+
+  const takeMessage = (ip: string) => repo.takeRateLimit('messages', hashClient(ip), config.MESSAGES_PER_HOUR_PER_IP, HOUR);
+  const takeConversation = (ip: string) =>
+    repo.takeRateLimit('conversations', hashClient(ip), config.CONVERSATIONS_PER_DAY_PER_IP, 24 * HOUR);
+  const dailyCapReached = () => repo.countUsageSince(new Date(Date.now() - 24 * HOUR)) >= config.MESSAGES_PER_DAY_TOTAL;
+  const DAILY_CAP_ERROR = 'El panel alcanzó su límite de uso por hoy. Intenta de nuevo mañana.';
 
   const conversationState = (id: string): ConversationState | null => {
     const conversation = repo.getConversation(id);
@@ -79,18 +85,18 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
 
   app.get('/api/health', (c) => c.json({ ok: true, mode: config.LLM_MODE }));
 
+  app.get('/api/config', (c) => c.json({ turnstileSiteKey: verifyCaptcha ? (config.TURNSTILE_SITE_KEY ?? null) : null }));
+
   app.post('/api/chat', async (c) => {
     const parsed = ChatRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: `El mensaje debe tener entre 1 y ${LIMITS.maxMessageChars} caracteres.` }, 400);
 
     const ip = clientIp(c);
-    if (!messageLimiter.take(ip)) {
+    if (!takeMessage(ip)) {
       return c.json({ error: 'Has enviado muchos mensajes en poco tiempo. Espera un poco e intenta de nuevo.' }, 429);
     }
 
-    if (repo.countUserMessagesSince(new Date(Date.now() - 24 * HOUR)) >= config.MESSAGES_PER_DAY_TOTAL) {
-      return c.json({ error: 'El panel alcanzó su límite de mensajes por hoy. Intenta de nuevo mañana.' }, 429);
-    }
+    if (dailyCapReached()) return c.json({ error: DAILY_CAP_ERROR }, 429);
 
     let conversationId = parsed.data.conversationId;
     if (conversationId) {
@@ -99,7 +105,10 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
         return c.json({ error: `Llegaste al límite de mensajes de esta conversación. Genera el resumen para continuar con ${config.CONSULTANT_NAME}.` }, 429);
       }
     } else {
-      if (!conversationLimiter.take(ip)) return c.json({ error: 'Alcanzaste el límite de conversaciones por hoy.' }, 429);
+      if (verifyCaptcha && !(parsed.data.captchaToken && (await verifyCaptcha(parsed.data.captchaToken, ip)))) {
+        return c.json({ error: 'No pudimos verificar que eres una persona. Intenta de nuevo.' }, 403);
+      }
+      if (!takeConversation(ip)) return c.json({ error: 'Alcanzaste el límite de conversaciones por hoy.' }, 429);
       conversationId = repo.createConversation(hashClient(ip)).id;
     }
 
@@ -150,7 +159,9 @@ export const createApp = ({ config, repo, llm, notify }: AppDeps) => {
     const cached = repo.getBrief(id);
     if (cached && cached.messageCount === messages.length) return c.json({ brief: cached.brief });
 
-    if (!messageLimiter.take(clientIp(c))) return c.json({ error: 'Espera un poco antes de volver a generar el resumen.' }, 429);
+    if (!takeMessage(clientIp(c))) return c.json({ error: 'Espera un poco antes de volver a generar el resumen.' }, 429);
+    if (dailyCapReached()) return c.json({ error: DAILY_CAP_ERROR }, 429);
+    repo.recordBriefRun();
     try {
       const brief = await llm.generateBrief(messages);
       repo.saveBrief(id, brief, messages.length);
