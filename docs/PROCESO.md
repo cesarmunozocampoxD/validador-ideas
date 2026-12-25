@@ -94,14 +94,20 @@ Archivos que más se tocan:
 
 ### 3. Ramas y PRs
 
-Solo existe `main`. El trabajo va en ramas `feat/...` o `chore/...` y entra a `main` por PR. Este
-repositorio no tiene workflows de GitHub Actions: `npm run typecheck` y `npm test` se corren a mano
-antes de abrir el PR.
+Solo existe `main`. El trabajo va en ramas `feat/...` o `chore/...` y entra a `main` por PR. En
+cada PR, GitHub Actions (`.github/workflows/ci-cd.yml`) corre `npm run typecheck`, `npm test` y
+`npm run build`.
 
 ### 4. Despliegue
 
-Manual, desde la carpeta del proyecto. `fly deploy` lee el `fly.toml` de la carpeta actual y falla
-si se ejecuta desde otra.
+Automático: al fusionar un PR en `main`, el mismo workflow repite las comprobaciones y, si pasan,
+ejecuta `flyctl deploy --remote-only --ha=false` y revisa `/api/health`. Usa el secreto
+`FLY_API_TOKEN` del repositorio (un token de deploy de Fly limitado a esta app; se crea con
+`fly tokens create deploy` y se guarda con `gh secret set FLY_API_TOKEN`). También se puede lanzar
+a mano desde la pestaña Actions ("Run workflow" sobre `main`).
+
+Manual, como alternativa, desde la carpeta del proyecto. `fly deploy` lee el `fly.toml` de la
+carpeta actual y falla si se ejecuta desde otra.
 
 ```powershell
 cd C:\Users\dantexD\Documents\PROJECTS\validador-ideas
